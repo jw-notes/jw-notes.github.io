@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101414">
+  <meta name="description" content="How a PS3 GPU hang in JellyFin [PS] got traced to a compiler change, one freeze at a time.">
+  <title>The PS3 freeze that came down to the compiler — J.W</title>
+  <link rel="canonical" href="https://jw-notes.github.io/notes/ps3-home-freeze.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://jw-notes.github.io/notes/ps3-home-freeze.html">
+  <meta property="og:title" content="The PS3 freeze that came down to the compiler">
+  <meta property="og:description" content="How a PS3 GPU hang in JellyFin [PS] got traced to a compiler change, one freeze at a time.">
+  <meta property="og:image" content="https://jw-notes.github.io/assets/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <div class="header-bar"><header class="header wrap"><a class="brand" href="../index.html" aria-label="J.W home">J.W<span>/</span></a><a class="github" href="https://github.com/jw-notes">GitHub <span aria-hidden="true">↗</span></a></header></div>
+  <main class="wrap article">
+    <p class="eyebrow">NOTES / JELLYFIN-PS3</p>
+    <h1>The PS3 freeze that came down to the compiler.</h1>
+    <p class="article-lead">Before JellyFin [PS] went public, my builds froze about a second after the Home screen appeared, every single time. It took an afternoon and a lot of holding down the power button to find out why. The answer was nowhere near where anyone was looking.</p>
+
+    <h2>First suspect: memory</h2>
+    <p>JellyFin [PS] carries on from vortigauntlet's 3.2.3. The logs from my PS3 showed only about 3.7 MB of RAM left after startup. Posters were failing with "out of memory", so this looked like the answer. Two changes sorted it:</p>
+    <ul>
+      <li><strong>A smaller decoder reservation.</strong> At 720p, the video decoder was reserving three times what it needed, about 96 MB. Two times is 64 MB, the same as the 1080p path already used, which frees up 32 MB.</li>
+      <li><strong>A limit on the poster cache.</strong> It now stops taking memory once only 8 MB would be left, so the rest of the app still has room.</li>
+    </ul>
+    <p>Free memory after startup went up to about 32 MB and posters loaded properly. It froze anyway. I asked if it was because my library is so big, but the app had only asked for a handful of posters and they'd all loaded fine.</p>
+
+    <h2>Making the hang leave evidence</h2>
+    <p>The problem was that a hard hang left almost nothing behind. So the next build got a watchdog: the main loop names each step and beats once a frame, and a separate high-priority thread writes the stuck step to <code>crash_log.txt</code> if the beat stops for two seconds. The next freeze logged this:</p>
+<pre><code>WATCHDOG: main loop stuck at '13.5a waitflip' for 2000 ms (frame 50) [free=16616KB]</code></pre>
+    <p>So the app was waiting on a screen refresh that never came, which meant the RSX, the PS3's graphics chip, had hung. And memory clearly wasn't the issue any more, with 16 MB free.</p>
+
+    <h2>Blaming the wrong things</h2>
+    <p>The next suspect was the animated background, which finished its first rebuild right around frame 50. Great theory. With it switched off, it froze at frame 53.</p>
+    <p>So instead of guessing, each step of the frame got a marker that the GPU writes once it has finished everything before it:</p>
+<pre><code>rsxSetWriteBackendLabel(context, WD_GPU_LABEL, s_seq);</code></pre>
+    <p>That pointed at the on-screen text. So the next build went further and marked every text label, and it stopped on a completely normal one:</p>
+<pre><code>WATCHDOG: GPU finished step 2477 'text run 3/21 257x29 pitch=1088 off=0xbe56680 at 530,553'; CPU queued up to 2500; GPU stuck in 'text run 4/21 55x20 pitch=256 off=0xbe5e200 at 528,599'</code></pre>
+    <p>Nothing was wrong with that label. That was actually the clue: every freeze landed around frames 50–53, on whatever happened to be drawing at the time. That's not what a bad draw looks like.</p>
+
+    <h2>Trying the official build</h2>
+    <p>The working theory became the GPU's command buffer, which fills up for the first time at around that point and has to wrap around. The setup code looked standard though, so suspicion moved to something else: the SDK every one of my builds was compiled with.</p>
+    <p>The test needed no code changes at all. I installed vortigauntlet's official 3.2.3 and tried it. It got well past frame 50, drawing about 1,000 frames in 21 seconds, so the hang wasn't in the original code.</p>
+    <p>It did then freeze, but differently. It started with 3.9 MB free and dropped to 0.5 MB as I browsed, with 969 poster requests in those 21 seconds. So I was half right about my library: it wasn't causing the hang, but it was making the separate memory problem much worse.</p>
+    <p>There was one more red herring. My builds were in the TV/Video column and the official one was in Game, so I tried a build in Game. That didn't resolve it.</p>
+
+    <h2>The cause</h2>
+    <p>Decrypting the official program file showed it was built with GCC 7.2.0. Mine were all built with GCC 13.2.0, because ps3dev had switched compilers in September 2026, about a month before the SDK for these builds was downloaded. Same source, different compiler.</p>
+    <p>So the fix was to build with the last SDK that still had GCC 7.2, <code>nightly-2026-07-26</code>, pinned in a Dockerfile that checks the archive's SHA-256. A nice sign before I even tested it: the SPU program it generated now matched the original author's byte for byte, which the newer compiler never managed.</p>
+    <p>I installed it, and my exact words were "it works perfect now".</p>
+    <p>I still don't know why GCC 13 builds hang the RSX. The command buffer theory never got proved or ruled out once the compiler fixed it, so pinning gets around the problem rather than explaining it. If you know the answer, I'd love to hear it.</p>
+
+    <h2>What I'd pass on</h2>
+    <ul>
+      <li><strong>Try a known-good build early.</strong> Installing the official release was one quick test, and it told me more than any of the guesses before it.</li>
+      <li><strong>Pin your toolchain.</strong> The same source can behave very differently after an SDK update, so note exactly which one a working build used.</li>
+      <li><strong>Look at the pattern, not just the crash.</strong> The label it stopped on meant nothing. The fact that it always stopped around frame 50 meant everything.</li>
+      <li><strong>Change one thing at a time.</strong> Each test could only give one answer, so even the failed ones ruled something out properly.</li>
+      <li><strong>Test on a real console.</strong> Every clue here came from real hardware, and from a lot of holding down the power button.</li>
+    </ul>
+    <p>The watchdog stayed in the app, since it costs almost nothing, and every crash log line now shows free memory.</p>
+
+    <p class="article-sources">Sources: <a href="https://github.com/jw-notes/JellyFin-PS3/blob/main/source/util/watchdog.cpp">watchdog.cpp</a> · <a href="https://github.com/jw-notes/JellyFin-PS3/blob/main/tools/Dockerfile.ps3">Dockerfile.ps3</a> · <a href="https://github.com/jw-notes/JellyFin-PS3/blob/main/CHANGELOG.md">changelog</a>. JellyFin [PS] builds on work by <a href="https://github.com/vortigauntlet/JellyFin-PS3-LosslessAudio">vortigauntlet</a> and <a href="https://github.com/MontyMcK/JellyFin-PS3">MontyMcK</a>.</p>
+    <a class="text-link" href="../index.html#notes">Back to the notes</a>
+  </main>
+</body>
+</html>
