@@ -47,14 +47,14 @@
 
 <h2 id="where-things-stand">Where things stand</h2>
 
-<p>The console has the release patch (<code>release/DL2-v1.88-Developer-Menu/CUSA12555.xml</code>) with Developer Menu switched on.</p>
+<p>The release patch is <code>release/DL2-v1.88-Developer-Menu/CUSA12555.xml</code>. It has Developer Menu and two optional toggles, 720p Render and 60 FPS.</p>
 
 <div class="article-table" role="region" aria-label="Where things stand" tabindex="0"><table><thead><tr><th scope="col">Feature</th><th scope="col">State</th></tr></thead><tbody>
 <tr><td>Developer menu from the pause screen</td><td>✅ Confirmed Working</td></tr>
 <tr><td>Back button, options staying on</td><td>✅ Confirmed Working</td></tr>
 <tr><td>God Mode, Unlimited Ammo, Give Ammo</td><td>✅ Confirmed Working</td></tr>
-<tr><td>60 FPS toggle</td><td>✅ Confirmed Working</td></tr>
-<tr><td>720p Render toggle</td><td>✅ Confirmed Working</td></tr>
+<tr><td>60 FPS toggle</td><td>✅ Confirmed working. Tested on a PS4 Slim.</td></tr>
+<tr><td>720p Render toggle</td><td>✅ Confirmed working. Tested on a PS4 Slim. Better performance, lower temps and less fan noise.</td></tr>
 <tr><td>Add all crafts</td><td>Hangs or freezes the game. It cycles through every item and adds 300 of each item in two categories and 1 of each in two others, so it might just be really slow. Not confirmed</td></tr>
 <tr><td>Hud dmg numbers</td><td>Does nothing. The code that tells it when you hit something is missing, so it would need new code</td></tr>
 <tr><td>Invisible to Enemies</td><td>Does nothing. The code was missing</td></tr>
@@ -128,7 +128,7 @@
 
 <h2 id="60-fps-and-720p">60 FPS and 720p</h2>
 
-<p>Both are separate toggles</p>
+<p>60 FPS and 720p Render are separate optional toggles in the release patch.</p>
 
 <p>The game&#x27;s video defaults are in <code>settings/defaultvideo_orbis.scr</code> and <code>defaultvideo_neo.scr</code> inside <code>data0.pak</code>:</p>
 
@@ -145,6 +145,8 @@
 
 <p>In the offline test, both PS4 and Pro defaults came out at 1280x720.</p>
 
+<p>Tested on a PS4 Slim: better performance, lower temperatures and less fan noise. PS4 Pro has not been tested.</p>
+
 <p>Not checked:</p>
 
 <ul>
@@ -154,24 +156,40 @@
 
 <h3 id="60-fps">60 FPS</h3>
 
-<p>This one is uncertain, because <strong>what actually holds the game to 30 FPS on PS4 hasn&#x27;t been found</strong>.</p>
+<p>Tested on a PS4 Slim: reaches 60 FPS on loading screens, but the gameplay benefit is still unclear.</p>
 
-<p>An older 60 FPS patch for game version 01.62 changed three bytes, but its addresses don&#x27;t apply to 01.88. The toggle makes these changes instead:</p>
+<p><strong>How the game is held to 30 FPS:</strong></p>
 
-<div class="article-table" role="region" aria-label="60 FPS" tabindex="0"><table><thead><tr><th scope="col">Change</th><th scope="col">Address</th><th scope="col">Basis</th></tr></thead><tbody>
-<tr><td>Screen flip mode 2 changed to 1, in two places</td><td><code>0x14712B0</code>, <code>0x14712EC</code></td><td>These match two of the old patch&#x27;s bytes by spacing and code. No 01.62 game code was available to compare</td></tr>
-<tr><td>Wait between frames removed</td><td><code>0x147B919</code></td><td>Sets the flip interval at <code>0x82CBA88</code>. May already be off, since the flag that controls it wasn&#x27;t traced</td></tr>
-<tr><td>Frame rate setting forced to 60</td><td><code>0x1600631</code></td><td>The one reader found, <code>0x15F5C0A</code>, passes it to render setup, which doesn&#x27;t appear to use it on PS4</td></tr>
+<ol>
+<li><code>FrameRate(30)</code> is non-zero, so <code>0xAEC3D4</code> sets bit 5 of the flags passed to render setup. Only <code>FrameRate(0)</code> would leave it clear.</li>
+<li>Render setup turns that bit into a flip interval of 2 and stores it at <code>0x82CBA88</code>, using <code>shr eax,4; and eax,2</code> at <code>0x147B916</code>.</li>
+<li>The frame thread <code>0x1471210</code> won&#x27;t show a new frame until 2 screen refreshes have passed since the last one (the check is at <code>0x147134E</code>). On a 60 Hz screen, that&#x27;s 30 FPS.</li>
+<li>The renderer waits for each flip to finish (<code>0x1472290</code>), so it can&#x27;t run ahead.</li>
+</ol>
+
+<p><strong>The patch</strong> is three bytes, the same size as the old 01.62 patch:</p>
+
+<div class="article-table" role="region" aria-label="60 FPS" tabindex="0"><table><thead><tr><th scope="col">Change</th><th scope="col">Address</th><th scope="col">What it does</th></tr></thead><tbody>
+<tr><td><code>and eax,2</code> changed to <code>and eax,0</code></td><td><code>0x147B919</code></td><td>Sets the interval to 0, which removes the limit</td></tr>
+<tr><td>Flip mode 2 changed to 1, in two places</td><td><code>0x14712B0</code>, <code>0x14712EC</code></td><td>Same change as the old patch. With no wait between frames, this should keep them lined up with screen refreshes and avoid tearing</td></tr>
 </tbody></table></div>
 
-<p>The old patch&#x27;s third byte, which may be the important one, wasn&#x27;t identified.</p>
+<p><strong>The old patch&#x27;s third byte</strong> was a <code>03</code>, and it was most likely the <code>4</code> in <code>shr eax,4</code>. Changing it to 3 reads bit 4 instead, which is never set, so the interval becomes 0. That&#x27;s the same result as this patch, which sets it to 0 directly. There&#x27;s no 01.62 game code to confirm this, so it&#x27;s a strong match rather than proof.</p>
+
+<p><strong>Tested offline</strong>, running the real code: the original gives an interval of 2 at <code>FrameRate</code> 30 or 60, and the patched code gives 0. With an interval of 2 the frame thread waits, and with 0 it shows the frame straight away.</p>
+
+<p><strong>Still to check on console:</strong></p>
+
+<ul>
+<li>Whether the console can hold 60. It will probably drop below that, especially on a base PS4.</li>
+<li>What flip mode 1 does in practice. Its meaning comes from memory and the old patch, not from documentation.</li>
+<li>Whether anything in the game misbehaves above 30 FPS on PS4.</li>
+</ul>
 
 <h2 id="what-is-still-unknown">What is still unknown</h2>
 
 <ul>
-<li>What enforces 30 FPS on PS4.</li>
 <li>Whether Add all crafts ever finishes.</li>
-<li>Which console model and TV this will be tested on, which affects the 720p result.</li>
 </ul>
 
     <p class="article-sources">Project: <a href="https://github.com/jw-notes/ps4-goldhen-patches">PS4 GoldHEN Patches</a> &middot; <a href="https://github.com/jw-notes/ps4-goldhen-patches#install">Installation guide</a>.</p>
