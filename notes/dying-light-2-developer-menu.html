@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101414">
+  <meta name="description" content="How the developer menu was restored on PS4, what each fix does, and what is still unknown.">
+  <title>Dying Light 2 v1.88 (CUSA12555): findings &mdash; J.W</title>
+  <link rel="canonical" href="https://jw-notes.github.io/notes/dying-light-2-developer-menu.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://jw-notes.github.io/notes/dying-light-2-developer-menu.html">
+  <meta property="og:title" content="Dying Light 2 v1.88 (CUSA12555): findings">
+  <meta property="og:description" content="How the developer menu was restored on PS4, what each fix does, and what is still unknown.">
+  <meta property="og:image" content="https://jw-notes.github.io/assets/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#note-title">Skip to note</a>
+  <div class="header-bar"><header class="header wrap"><a class="brand" href="../index.html" aria-label="J.W home">J.W<span>/</span></a><a class="github" href="https://github.com/jw-notes">GitHub <span aria-hidden="true">&nearr;</span></a></header></div>
+  <main class="wrap article">
+    <p class="eyebrow">NOTES / DYING LIGHT 2 / PS4</p>
+    <h1 id="note-title">Dying Light 2 v1.88 (CUSA12555): findings</h1>
+    <p class="article-lead">How the developer menu was restored on PS4, what each fix does, and what is still unknown.</p>
+
+<h2 id="reading-the-addresses">Reading the addresses</h2>
+
+<p>Addresses in this file are offsets: how many bytes into the v1.88 game code something is. GoldHEN XML files write the same spot as if the game always loaded into memory at <code>0x400000</code>, so to convert one, add <code>0x400000</code> in hexadecimal:</p>
+
+<pre><code>   0x0E35795   the address in this file
+ + 0x0400000   the fixed amount GoldHEN expects
+ = 0x1235795   the address in the XML</code></pre>
+
+<ul>
+<li>The last five digits don&#x27;t change, because <code>0x400000</code> has zeros there.</li>
+<li><code>E</code> + <code>4</code> is 14 + 4 = 18, and 18 in hex is <code>12</code>. That&#x27;s where the <code>12</code> in <code>0x1235795</code> comes from.</li>
+<li>The XML pads addresses to 8 digits, so this one appears as <code>Address=&quot;0x01235795&quot;</code>. The extra zero doesn&#x27;t change the value.</li>
+</ul>
+
+<p>To go from an XML address back to one in this file, subtract <code>0x400000</code>. Windows Calculator can do this in Programmer mode with HEX selected.</p>
+
+<p>The game can load somewhere else on the console, so the plugin works out the real location with <code>actual start of game + XML address - 0x400000</code>. The <code>0x400000</code> is added in the XML and taken off again by the plugin, leaving the same offset into the game code.</p>
+
+<h2 id="where-things-stand">Where things stand</h2>
+
+<p>The console has the release patch (<code>release/DL2-v1.88-Developer-Menu/CUSA12555.xml</code>) with Developer Menu switched on.</p>
+
+<div class="article-table" role="region" aria-label="Where things stand" tabindex="0"><table><thead><tr><th scope="col">Feature</th><th scope="col">State</th></tr></thead><tbody>
+<tr><td>Developer menu from the pause screen</td><td>✅ Confirmed Working</td></tr>
+<tr><td>Back button, options staying on</td><td>✅ Confirmed Working</td></tr>
+<tr><td>God Mode, Unlimited Ammo, Give Ammo</td><td>✅ Confirmed Working</td></tr>
+<tr><td>60 FPS toggle</td><td>🧪 Untested for now. Built, never run on PS4. May do nothing</td></tr>
+<tr><td>720p Render toggle</td><td>🧪 Untested for now. Built, never run on PS4</td></tr>
+<tr><td>Add all crafts</td><td>Hangs or freezes the game. It cycles through every item and adds 300 of each item in two categories and 1 of each in two others, so it might just be really slow. Not confirmed</td></tr>
+<tr><td>Hud dmg numbers</td><td>Does nothing. The code that tells it when you hit something is missing, so it would need new code</td></tr>
+<tr><td>Invisible to Enemies</td><td>Does nothing. The code was missing</td></tr>
+</tbody></table></div>
+
+<h2 id="what-stopped-the-menu-from-working">What stopped the menu from working</h2>
+
+<p>The developer screens are still in the game. Several small things stopped them from working.</p>
+
+<div class="article-table" role="region" aria-label="What stopped the menu from working" tabindex="0"><table><thead><tr><th scope="col">Problem</th><th scope="col">Cause</th><th scope="col">Fix</th><th scope="col">Address</th></tr></thead><tbody>
+<tr><td>Screen would not open</td><td>The engine throws away every UI symbol whose name starts with <code>MenuDev</code>, so the screen is never registered and the open request silently fails</td><td>Disable all three filters</td><td><code>0xE35795</code>, <code>0xE362D5</code>, <code>0xE3D3EE</code></td></tr>
+<tr><td>No way in from the pause screen</td><td>The developer row is hidden and points at the wrong screen</td><td>Show the row and point it at Player Cheats</td><td><code>0x2EC4351</code>, <code>0x2EC2EA7</code></td></tr>
+<tr><td>Back button did nothing</td><td>Developer screens replace the normal &quot;leave screen&quot; function with an empty one</td><td>Jump to the normal function, <code>0x22D5720</code></td><td><code>0x22FF520</code></td></tr>
+<tr><td>Switches showed OFF when reopened</td><td>The screen&#x27;s on-open refresh is empty, so switches showed a default while the real setting stayed on</td><td>Point it at the normal refresh, <code>0x22FAC40</code></td><td><code>0x3033030</code></td></tr>
+<tr><td>God Mode and Unlimited Ammo did nothing</td><td>The menu stored the setting, but the functions receiving it are empty</td><td>See below</td><td></td></tr>
+</tbody></table></div>
+
+<p>The settings live at <code>[[0x834A368]+0x2E8]+0x90</code>, with the on/off flags at <code>+0x1C</code>. God Mode is bit 16 and Unlimited Ammo is bit 20.</p>
+
+<h2 id="how-the-cheats-were-made-to-work">How the cheats were made to work</h2>
+
+<p>These are new links to the game&#x27;s existing systems rather than original code being restored. The original connections no longer exist in the shipped game.</p>
+
+<p>Both cheats use a small helper at <code>0x3041E90</code> that safely reads the settings flags. That space came from an unused function.</p>
+
+<p><strong>God Mode.</strong> The game has a real player immortality check at <code>0x3D73CE0</code>, used by <code>ReduceHealth</code> and <code>KillPlayer</code>. The patch changes the call at <code>0x3D73D49</code> so the check also passes when the God Mode flag is on.</p>
+
+<ul>
+<li><code>m_Invincible</code> is not an option. It belongs to AI characters and should not be written on the player.</li>
+<li>God Mode could possibly leave you stuck if a scene or a fall needs you to die.</li>
+</ul>
+
+<p><strong>Unlimited Ammo.</strong> Three changes:</p>
+
+<ul>
+<li>The empty function at <code>0x3D7E240</code> now reports the flag. The game already asks this function when firing (oddly enough).</li>
+<li>Bullets: the call at <code>0x3753C12</code> also skips the separate inventory deduction, through a helper at <code>0x3D73F90</code>.</li>
+<li>Arrows: the call at <code>0x373F45B</code> forces the &quot;no ammo used&quot; chance to its maximum.</li>
+</ul>
+
+<p><strong>Give Ammo</strong> (<code>0x3D7E260</code>). Originally it gave 3 rounds, and only when you had none. The patch removes that check at <code>0x3D7E2D6</code> and sets the amounts to 30 at <code>0x3D7E30D</code>, <code>0x3D7E313</code> and <code>0x3D7E33F</code>. The game&#x27;s carry limit still applies, and it may pick your first ranged weapon slot rather than the weapon in your hands.</p>
+
+<h2 id="options-that-do-nothing-or-don-t-need-fixing">Options that do nothing or don&#x27;t need fixing</h2>
+
+<p><strong>Hud dmg numbers.</strong> The display code still exists (<code>0x2C850D0</code> creates a number, <code>0x2C853D0</code> updates it), but nothing tells it when you hit something. The function that would feed it, <code>0x2C85640</code>, is never called, and the same is true of v1.00, so the link was missing from launch. Fixing it would need new code in the damage path.</p>
+
+<p><strong>Show Health Bars.</strong> Its value at <code>0x7E0AB54</code> is on by default and acts as a requirement in <code>0x3092670</code>. Turning it off can only remove human enemy health bars, and turning it on adds nothing. Bars also depend on distance and timing. Infected use a separate system that wasn&#x27;t traced.</p>
+
+<p><strong>No effect at all:</strong></p>
+
+<ul>
+<li>Force XRay, Elemental Critical, Test Coop Seat and Invisible to Enemies Debug Message: nothing outside the menu reads them.</li>
+<li>Render ITrigger Ranges: its function is empty.</li>
+<li>Stop Player infection (bit 29): no code was found that reads it.</li>
+</ul>
+
+<h2 id="add-all-crafts-freeze">Add all crafts freeze ? (unsure)</h2>
+
+<p>The option runs real game code at <code>0x3D84EF0</code>. It goes through the game&#x27;s whole item list and adds every item in four categories, with stacks of 300 for two of them. Before and after each item it re-scans your inventory, so it gets slower as your inventory grows, all within a single call.</p>
+
+<p>The most likely explanation is that it&#x27;s extremely slow rather than permanently stuck, but this isn&#x27;t confirmed:</p>
+
+<ul>
+<li>The main loop does have an end.</li>
+<li>No locks or wait loops turned up in the 161 functions checked, though calls made through function pointers weren&#x27;t followed.</li>
+<li>None of the release patch&#x27;s lines are in the code that was traced.</li>
+<li>There&#x27;s no crash dump on the console.</li>
+</ul>
+
+<p>To find out, trigger it on a throwaway save and wait 15 minutes. Disabling the option would be a one-line patch.</p>
+
+<h2 id="60-fps-and-720p">60 FPS and 720p</h2>
+
+<p>Both are separate toggles</p>
+
+<p>The game&#x27;s video defaults are in <code>settings/defaultvideo_orbis.scr</code> and <code>defaultvideo_neo.scr</code> inside <code>data0.pak</code>:</p>
+
+<div class="article-table" role="region" aria-label="60 FPS and 720p" tabindex="0"><table><thead><tr><th scope="col">Console</th><th scope="col">Output</th><th scope="col">Frame rate</th><th scope="col">3D scale</th><th scope="col">3D resolution</th></tr></thead><tbody>
+<tr><td>PS4</td><td>1920x1080</td><td>30</td><td>0.8</td><td>1536x864</td></tr>
+<tr><td>PS4 Pro</td><td>3840x2160</td><td>30</td><td>0.5</td><td>about 1920x1088</td></tr>
+</tbody></table></div>
+
+<p>The 3D resolution is the output resolution multiplied by the scale.</p>
+
+<h3 id="720p-render">720p Render</h3>
+
+<p>A call at <code>0x15F5CEB</code> runs new code at <code>0x7200800</code>, in unused space at the end of the game code. It lowers the 3D scale so the height comes to 720, and leaves it alone if it&#x27;s already lower. Menus stay at full resolution.</p>
+
+<p>In the offline test, both PS4 and Pro defaults came out at 1280x720.</p>
+
+<p>Not checked:</p>
+
+<ul>
+<li>Whether the game saves the lowered scale, which could keep it at 720p after the toggle is turned off.</li>
+<li>How the Pro&#x27;s FSR upscaler copes with scaling from 720p to 2160p.</li>
+</ul>
+
+<h3 id="60-fps">60 FPS</h3>
+
+<p>This one is uncertain, because <strong>what actually holds the game to 30 FPS on PS4 hasn&#x27;t been found</strong>.</p>
+
+<p>An older 60 FPS patch for game version 01.62 changed three bytes, but its addresses don&#x27;t apply to 01.88. The toggle makes these changes instead:</p>
+
+<div class="article-table" role="region" aria-label="60 FPS" tabindex="0"><table><thead><tr><th scope="col">Change</th><th scope="col">Address</th><th scope="col">Basis</th></tr></thead><tbody>
+<tr><td>Screen flip mode 2 changed to 1, in two places</td><td><code>0x14712B0</code>, <code>0x14712EC</code></td><td>These match two of the old patch&#x27;s bytes by spacing and code. No 01.62 game code was available to compare</td></tr>
+<tr><td>Wait between frames removed</td><td><code>0x147B919</code></td><td>Sets the flip interval at <code>0x82CBA88</code>. May already be off, since the flag that controls it wasn&#x27;t traced</td></tr>
+<tr><td>Frame rate setting forced to 60</td><td><code>0x1600631</code></td><td>The one reader found, <code>0x15F5C0A</code>, passes it to render setup, which doesn&#x27;t appear to use it on PS4</td></tr>
+</tbody></table></div>
+
+<p>The old patch&#x27;s third byte, which may be the important one, wasn&#x27;t identified.</p>
+
+<h2 id="what-is-still-unknown">What is still unknown</h2>
+
+<ul>
+<li>What enforces 30 FPS on PS4.</li>
+<li>Whether Add all crafts ever finishes.</li>
+<li>Which console model and TV this will be tested on, which affects the 720p result.</li>
+</ul>
+
+    <p class="article-sources">Project: <a href="https://github.com/jw-notes/ps4-goldhen-patches">PS4 GoldHEN Patches</a> &middot; <a href="https://github.com/jw-notes/ps4-goldhen-patches#install">Installation guide</a>.</p>
+    <a class="text-link" href="../index.html#notes">Back to the notes</a>
+  </main>
+</body>
+</html>
